@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>راصد الآثار السورية | المستكشف التاريخي الذكي</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#451a03">
+    <meta name="description" content="تطبيق تفاعلي لاستكشاف المواقع الأثرية في سوريا مع قراءة صوتية بالذكاء الاصطناعي">
+    <link rel="icon" type="image/svg+xml" href="icon.svg">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="راصد الآثار">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        * { box-sizing: border-box; font-family: 'Cairo', sans-serif; }
+        body, html { margin: 0; padding: 0; height: 100%; width: 100%; overflow: hidden; background: #292524; }
+
+        header {
+            position: fixed; top: 0; left: 0; right: 0; z-index: 1000;
+            background: linear-gradient(135deg, #451a03 0%, #78350f 100%);
+            color: #fef3c7; padding: 10px 14px;
+            display: flex; justify-content: space-between; align-items: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+        }
+        header h1 { margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 6px; }
+        .header-btns { display: flex; gap: 8px; }
+        .btn-key {
+            background: #d97706; border: 1px solid #fbbf24;
+            color: #fff; padding: 6px 12px; border-radius: 8px;
+            font-size: 0.85rem; cursor: pointer; font-weight: 700;
+            display: flex; align-items: center; gap: 5px;
+        }
+        .btn-loc {
+            background: rgba(254, 243, 199, 0.15); border: 1px solid #d97706;
+            color: #fef3c7; padding: 6px 12px; border-radius: 8px;
+            font-size: 0.85rem; cursor: pointer; font-weight: 600;
+            display: flex; align-items: center; gap: 5px;
+        }
+
+        #map {
+            position: absolute;
+            top: 54px; bottom: 0; left: 0; right: 0;
+            background: #e7e5e4;
+            z-index: 1;
+        }
+
+        #map-status {
+            position: fixed; top: 62px; left: 50%; transform: translateX(-50%);
+            z-index: 1002; background: rgba(69, 26, 3, 0.92); color: #fef3c7;
+            padding: 6px 14px; border-radius: 20px; font-size: 0.8rem;
+            border: 1px solid #d97706; display: none; text-align: center;
+            max-width: 90%; line-height: 1.4;
+        }
+
+        #info-panel {
+            position: fixed; bottom: -100%; left: 0; right: 0; z-index: 1001;
+            background: #fffbeb; color: #292524;
+            border-top-left-radius: 20px; border-top-right-radius: 20px;
+            padding: 18px; max-height: 75vh; overflow-y: auto;
+            overscroll-behavior: contain;
+            box-shadow: 0 -4px 20px rgba(0,0,0,0.4);
+            transition: bottom 0.35s ease-in-out;
+            border-top: 4px solid #b45309;
+        }
+        #info-panel.active { bottom: 0; }
+
+        .panel-header {
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 1px solid #fde68a; padding-bottom: 10px; margin-bottom: 12px;
+            flex-wrap: wrap; gap: 8px;
+            position: sticky; top: 0; background: #fffbeb; z-index: 1;
+        }
+        .panel-header h2 { margin: 0; font-size: 1.05rem; color: #78350f; }
+
+        .panel-actions { display: flex; gap: 8px; align-items: center; }
+        .audio-btn {
+            background: #047857; color: white; border: none;
+            padding: 6px 14px; border-radius: 20px; font-size: 0.82rem;
+            cursor: pointer; font-weight: bold; display: flex; align-items: center; gap: 5px;
+        }
+        .audio-btn.speaking { background: #dc2626; animation: pulse 1.5s infinite; }
+        .close-btn {
+            background: #e7e5e4; border: none; color: #44403c;
+            width: 32px; height: 32px; border-radius: 50%; font-size: 1.2rem; cursor: pointer;
+        }
+
+        #analysis-content { line-height: 1.75; font-size: 0.95rem; white-space: pre-line; }
+        .coords-badge {
+            display: inline-block; background: #fef3c7; color: #92400e;
+            padding: 3px 10px; border-radius: 12px; font-size: 0.8rem; margin-bottom: 8px;
+            border: 1px solid #fcd34d;
+        }
+        .demo-badge {
+            display: inline-block; background: #ecfdf5; color: #065f46;
+            padding: 3px 10px; border-radius: 12px; font-size: 0.78rem; margin-bottom: 8px;
+            border: 1px solid #34d399; margin-inline-start: 6px;
+        }
+
+        #api-modal {
+            display: none; position: fixed; inset: 0; z-index: 2000;
+            background: rgba(0,0,0,0.7); align-items: center; justify-content: center; padding: 20px;
+        }
+        #api-modal.active { display: flex; }
+        .modal-box {
+            background: #fffbeb; padding: 20px; border-radius: 15px; width: 100%; max-width: 400px;
+            border: 2px solid #b45309; max-height: 90vh; overflow-y: auto;
+        }
+        .modal-box input {
+            width: 100%; padding: 10px; margin: 12px 0; border: 1px solid #d6d3d1;
+            border-radius: 8px; direction: ltr;
+        }
+
+        .key-input-wrap { position: relative; }
+        .key-input-wrap input {
+            width: 100%; padding: 10px 40px 10px 10px; margin: 8px 0 4px;
+            border: 2px solid #d6d3d1; border-radius: 10px;
+            direction: ltr; font-size: 0.9rem; letter-spacing: 0.5px;
+        }
+        .key-input-wrap input:focus { outline: none; border-color: #d97706; }
+        .key-input-wrap input.valid { border-color: #059669; }
+        .key-input-wrap input.invalid { border-color: #dc2626; }
+        .icon-btn {
+            position: absolute; left: 8px; top: 16px;
+            background: none; border: none; font-size: 1.1rem; cursor: pointer;
+        }
+        .key-hint { font-size: 0.78rem; min-height: 1.2em; margin-bottom: 2px; }
+        .key-hint.ok { color: #059669; }
+        .key-hint.err { color: #dc2626; }
+        .key-status {
+            margin-top: 10px; padding: 8px 10px; border-radius: 8px;
+            font-size: 0.85rem; display: none; line-height: 1.6;
+        }
+        .key-status.ok { display: block; background: #d1fae5; color: #065f46; border: 1px solid #34d399; }
+        .key-status.err { display: block; background: #fee2e2; color: #991b1b; border: 1px solid #f87171; }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="header-btns">
+        <button class="btn-key" onclick="toggleModal(true)">⚙ المفتاح</button>
+        <button class="btn-loc" onclick="locateUser()">📍 موقعي</button>
+    </div>
+    <h1>🏛 راصد الآثار السورية</h1>
+</header>
+
+<div id="map-status"></div>
+<div id="map"></div>
+
+<div id="info-panel">
+    <div class="panel-header">
+        <h2>📜 التحليل التاريخي والأثري</h2>
+        <div class="panel-actions">
+            <button id="tts-btn" class="audio-btn" onclick="toggleSpeech()">🔊 استماع للشرح</button>
+            <button class="close-btn" onclick="closePanel()" aria-label="إغلاق">×</button>
+        </div>
+    </div>
+    <div id="coords-display" class="coords-badge"></div>
+    <span id="demo-badge" class="demo-badge" style="display:none;">🧪 وضع تجريبي محلي</span>
+    <div id="analysis-content">اضغط على أي نقطة في الخريطة لكشف تاريخها وطبقاتها الأثرية...</div>
+</div>
+
+<div id="api-modal">
+    <div class="modal-box">
+        <h3 style="margin-top:0; color:#78350f;">🔑 إعداد الذكاء الاصطناعي (Gemini)</h3>
+        <p style="font-size:0.85rem; color:#57534e; line-height:1.6;">
+            أدخل مفتاح Google Gemini API مجاناً من
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:#b45309; font-weight:700;">aistudio.google.com/apikey</a>
+            (قد تحتاج VPN داخل سوريا).
+        </p>
+
+        <div class="key-input-wrap">
+            <input type="password" id="gemini-key-input" placeholder="AIzaSy..." autocomplete="off" spellcheck="false" oninput="onKeyInput()">
+            <button type="button" class="icon-btn" id="eye-btn" onclick="toggleKeyVisibility()" title="إظهار/إخفاء">👁️</button>
+        </div>
+
+        <div id="key-hint" class="key-hint"></div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; margin-top:10px;">
+            <button class="btn-loc" style="background:#57534e; border:none; color:#fff;" onclick="pasteKey()">📋 لصق</button>
+            <button class="btn-loc" style="background:#0e7490; border:none; color:#fff;" id="test-key-btn" onclick="testApiKey()">🧪 اختبار المفتاح</button>
+            <button class="btn-key" id="save-key-btn" onclick="saveApiKey()">💾 حفظ</button>
+            <button class="btn-loc" style="background:#78716c; border:none;" onclick="toggleModal(false)">إغلاق</button>
+        </div>
+
+        <div id="key-status" class="key-status"></div>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+    function showStatus(msg, autoHide = true) {
+        const el = document.getElementById('map-status');
+        el.textContent = msg;
+        el.style.display = 'block';
+        if (autoHide) {
+            clearTimeout(showStatus._t);
+            showStatus._t = setTimeout(() => { el.style.display = 'none'; }, 4500);
+        }
+    }
+
+    function escapeHtml(s) {
+        return String(s || '').replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[c]));
+    }
+
+    async function fetchWithTimeout(url, options = {}, ms = 20000) {
+        const ctrl = new AbortController();
+        const id = setTimeout(() => ctrl.abort(), ms);
+        try {
+            return await fetch(url, { ...options, signal: ctrl.signal });
+        } finally {
+            clearTimeout(id);
+        }
+    }
+
+    function loadFallbackLeaflet(callback) {
+        if (typeof L !== 'undefined') { callback(); return; }
+        showStatus("⏳ جاري تحميل محرك الخرائط من خادم احتياطي...", false);
+        const script = document.createElement('script');
+        script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+        script.onload = () => {
+            document.getElementById('map-status').style.display = 'none';
+            callback();
+        };
+        script.onerror = () => {
+            showStatus("⚠️ تعذّر تحميل الخريطة. تأكد من الاتصال وافتح التطبيق عبر HTTPS.", false);
+        };
+        document.head.appendChild(script);
+    }
+
+    let map, currentMarker = null, locCircle = null;
+    let analysisToken = 0;
+
+    function initApp() {
+        map = L.map('map', { zoomControl: true }).setView([35.0, 38.5], 7);
+
+        const osmStreets = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19, attribution: '© OpenStreetMap'
+        }).addTo(map);
+
+        const esriSatellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 18, attribution: '© Esri'
+        });
+
+        const topoTerrain = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+            maxZoom: 17, attribution: '© OpenTopoMap'
+        });
+
+        const cartoVoyager = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            maxZoom: 19, attribution: '© CARTO'
+        });
+
+        const ancientDareOverlay = L.tileLayer('https://dh.gu.se/tiles/imperium/{z}/{x}/{y}.png', {
+            maxNativeZoom: 11, maxZoom: 16, opacity: 0.78, attribution: '© DARE'
+        });
+
+        const cawmAncientOverlay = L.tileLayer('https://cawm.lib.uiowa.edu/tiles/{z}/{x}/{y}.png', {
+            maxNativeZoom: 11, maxZoom: 16, opacity: 0.78, attribution: '© CAWM'
+        });
+
+        const ancientRoadsData = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {
+                        "name": "طريق القوافل التدمري (دمشق - تدمر - الفرات)",
+                        "era": "العصر الروماني والتدمري",
+                        "desc": "شريان التجارة العالمي الذي ربط تدمر بدمشق غرباً وبنهر الفرات وبلاد الرافدين شرقاً."
+                    },
+                    "geometry": { "type": "LineString", "coordinates": [[36.306, 33.513], [36.750, 33.850], [37.500, 34.200], [38.268, 34.550], [39.500, 35.000], [40.140, 35.336]] }
+                },
+                {
+                    "type": "Feature",
+                    "properties": {
+                        "name": "الطريق الساحلي القديم (أرواد - أوغاريت - أنطاكية)",
+                        "era": "العصر البرونزي والروماني",
+                        "desc": "الطريق الساحلي الفينيقي والروماني الرابط بين الموانئ السورية التاريخية."
+                    },
+                    "geometry": { "type": "LineString", "coordinates": [[35.886, 34.889], [35.945, 35.180], [35.780, 35.531], [35.785, 35.602]] }
+                },
+                {
+                    "type": "Feature",
+                    "properties": {
+                        "name": "الطريق الداخلي الملكي (دمشق - حمص - حماة - أفاميا - حلب)",
+                        "era": "العصر الآرامي والسلوقي والروماني",
+                        "desc": "المحور الداخلي الاستراتيجي الذي يمر بأقدم الحواضر والمدن المنسية في سوريا."
+                    },
+                    "geometry": { "type": "LineString", "coordinates": [[36.306, 33.513], [36.713, 34.732], [36.755, 35.131], [36.398, 35.418], [36.630, 35.930], [37.161, 36.202]] }
+                },
+                {
+                    "type": "Feature",
+                    "properties": {
+                        "name": "طريق تراجان الجديد (بصرى الشام - دمشق)",
+                        "era": "العصر النبطي والروماني",
+                        "desc": "طريق القوافل القادم من الجزيرة العربية والبتراء عبر حوران وبصرى الشام نحو دمشق."
+                    },
+                    "geometry": { "type": "LineString", "coordinates": [[36.481, 32.517], [36.350, 33.000], [36.306, 33.513]] }
+                },
+                {
+                    "type": "Feature",
+                    "properties": {
+                        "name": "طريق الفرات التجاري (ماري - دورا أوروبوس - الرقة - كركميش)",
+                        "era": "العصر البرونزي والعباسي",
+                        "desc": "أقدم مسار نهري وتجاري في التاريخ يربط بلاد الرافدين بشمال سوريا والأناضول."
+                    },
+                    "geometry": { "type": "LineString", "coordinates": [[40.890, 34.549], [40.730, 34.747], [40.140, 35.336], [39.009, 35.950], [38.011, 36.818]] }
+                }
+            ]
+        };
+
+        const ancientRoadsLayer = L.geoJSON(ancientRoadsData, {
+            style: { color: "#d97706", weight: 4, opacity: 0.92, dashArray: "8, 6" },
+            onEachFeature: function (feature, layer) {
+                layer.bindPopup(
+                    '<div style="text-align:right; direction:rtl; min-width:200px;">' +
+                    '<strong style="color:#78350f;">🛤️ ' + escapeHtml(feature.properties.name) + '</strong><br>' +
+                    '<span style="color:#b45309; font-size:0.82em; font-weight:bold;">الحقبة: ' + escapeHtml(feature.properties.era) + '</span>' +
+                    '<p style="margin:6px 0 0; font-size:0.85em; color:#333;">' + escapeHtml(feature.properties.desc) + '</p>' +
+                    '</div>'
+                );
+            }
+        }).addTo(map);
+
+        L.control.layers(
+            {
+                "🗺️ الخريطة القياسية (OSM)": osmStreets,
+                "🛰️ القمر الصناعي (Satellite)": esriSatellite,
+                "⛰️ التضاريس الطبوغرافية (Topo)": topoTerrain,
+                "🧭 خريطة التوضيح (Voyager)": cartoVoyager
+            },
+            {
+                "🛤️ المسارات وطرق القوافل القديمة": ancientRoadsLayer,
+                "🏛️ طبقة الخريطة القديمة (DARE)": ancientDareOverlay,
+                "📜 طبقة أطلس بارينغتون (CAWM)": cawmAncientOverlay
+            },
+            { position: 'topleft', collapsed: true }
+        ).addTo(map);
+
+        // طبقة المواقع الأثرية المشهورة (Markers)
+        const famousSites = L.layerGroup(DEMO_SITES.map(s => {
+            return L.marker([s.lat, s.lng], { title: s.name })
+                .bindPopup('<div style="text-align:right; direction:rtl;">' +
+                    '<strong style="color:#78350f;">🏛️ ' + escapeHtml(s.name) + '</strong><br>' +
+                    '<span style="color:#b45309; font-size:0.85em; font-weight:bold;">' + escapeHtml(s.era) + '</span><br>' +
+                    '<span style="font-size:0.85em; color:#333;">اضغط على الخريطة قربه للتحليل الكامل.</span></div>');
+        })).addTo(map);
+
+        setTimeout(() => { map.invalidateSize(); }, 300);
+
+        map.on('click', async function(e) {
+            const lat = e.latlng.lat.toFixed(5);
+            const lng = e.latlng.lng.toFixed(5);
+
+            if (currentMarker) map.removeLayer(currentMarker);
+            currentMarker = L.marker([lat, lng]).addTo(map);
+
+            stopSpeech();
+
+            document.getElementById('coords-display').textContent = '📍 الإحداثيات: ' + lat + '° شمالاً , ' + lng + '° شرقاً';
+            document.getElementById('demo-badge').style.display = 'none';
+            document.getElementById('analysis-content').textContent = "⏳ جاري البحث في السجلات التاريخية والأثرية للمنطقة...";
+            document.getElementById('info-panel').classList.add('active');
+
+            const token = ++analysisToken;
+            await analyzeLocation(lat, lng, token);
+        });
+
+        map.on('locationfound', (e) => {
+            if (locCircle) map.removeLayer(locCircle);
+            locCircle = L.circle(e.latlng, { radius: Math.max(e.accuracy, 30) / 2, color: '#d97706' })
+                .addTo(map).bindPopup("📍 موقعك الحالي").openPopup();
+        });
+
+        map.on('locationerror', () => {
+            alert("يرجى تفعيل إذن الوصول إلى الموقع (GPS).");
+        });
+    }
+
+    /* =====================================================
+       قاعدة بيانات محلية للمواقع الأثرية (وضع التجريب)
+       ===================================================== */
+    const DEMO_SITES = [
+        { name: "تدمر (بلميرا)", lat: 34.5509, lng: 38.2716, era: "العصر الروماني والتدمري",
+          desc: "واحدة من أهم مدن الشرق القديم، عاصمة مملكة تدمر التي ازدهرت في القرن الثالث الميلادي بقيادة الملكة زنوبيا. تشتهر بشارع الأعمدة، ومعبد بل، والمسرح الروماني، وقبور الأبراج. كانت محطة محورية على طريق الحرير ووصلت تجارتها إلى الصين وروما.",
+          facts: "أهم المعالم: معبد بل، شارع الأعمدة، قلعة فخر الدين المعني، وادي القبور، المسرح الروماني.",
+          periods: "الحقب: آرامية قديمة، هيلنستية، رومانية، تدمريّة، إسلامية." },
+        { name: "بصرى الشام", lat: 32.5175, lng: 36.4833, era: "النبطية والرومانية والإسلامية",
+          desc: "عاصمة مملكة الأنباط الشمالية ثم عاصمة مقاطعة العربية الرومانية. يقع فيها المسرح الروماني الأكمل في العالم المحفور في الصخر، والمدرجات النبطية، وجامعها العمري الذي يضم ضريح النبي موسى عليه السلام.",
+          facts: "أهم المعالم: المسرح الروماني النبطي، الأسوار، جامع بصرى، آثار الحمّامات الرومانية.",
+          periods: "الحقب: نبطية، رومانية، بيزنطية، إسلامية (أموية)." },
+        { name: "دمشق القديمة", lat: 33.5138, lng: 36.3065, era: "من العصر البرونزي حتى اليوم",
+          desc: "أقدم عاصمة مأهولة في التاريخ باستمرار، عرفت منذ الألف الثالث قبل الميلاد. عاصمة الأمويين، وفيها الجامع الأموي بقبّة النسر ومئذنتها المينارية، وسوق الحميدية، وخان أسعد باشا، وقاسيون.",
+          facts: "أهم المعالم: الجامع الأموي، سوق الحميدية، باب توما، القيمرية، جامع السنانية.",
+          periods: "الحقب: آرامية، فارسية، هيلنستية، رومانية، أموية، عثمانية." },
+        { name: "قلعة حلب", lat: 36.1993, lng: 37.1632, era: "الأيوبية والمملوكية",
+          desc: "تلة أثرية مأهولة منذ الألف الثالث قبل الميلاد، تحوّلت في العصر الإسلامي إلى قلعة حصينة من أعظم قلاع العالم. شهدت معارك صلاح الدين الأيوبي ضد الصليبيين.",
+          facts: "أهم المعالم: البوابة الضخمة، المسجد الأيوبي، المدرسة الحلاوية، الأسوار الملكوكية.",
+          periods: "الحقب: حثية، آرامية، آشورية، إسلامية (أيوبية ومملوكية)." },
+        { name: "حماة ونهر العاصي", lat: 35.1318, lng: 36.7550, era: "الآرامية والرومانية والإسلامية",
+          desc: "مدينة أبيميكي الآرامية القديمة، اشتهرت بأسواقها ونواعيرها العملاقة على العاصي التي يعود بعضها إلى العصر البيزنطي. كانت محطة رئيسية على الطريق الداخلي الملكي.",
+          facts: "أهم المعالم: النواعير، الجامع الأبيض، قلعة حماة، الحارات القديمة.",
+          periods: "الحقب: آرامية، رومانية، إسلامية (زنكية وأيوبية ومملوكية)." },
+        { name: "أفاميا (آمات أوف رينيه)", lat: 35.4180, lng: 36.3980, era: "السلوقية والرومانية والبيزنطية",
+          desc: "إحدى مدن التترابوليس السلوقية الأربع، بناها سلوقس الأول نيكاتور على نهر أورونتس. اشتهرت بشارعها الكبوني بطول 2 كم، وبالجامع الكبير البيزنطي الذي يعد من أعظم كنائس العالم القديم.",
+          facts: "أهم المعالم: الشارع الكبوني، الجامع الكبير، أسوار سلوقية، الأفنية الفسيفسائية.",
+          periods: "الحقب: سلوقية، رومانية، بيزنطية." },
+        { name: "أوغاريت (رأس شمرا)", lat: 35.6020, lng: 35.7850, era: "العصر البرونزي المتأخر",
+          desc: "إحدى أعظم مدن الشرق القديم (أوائل الألف الثاني قبل الميلاد)، حيث اكتُشفت أول أبجدية أبجدية في التاريخ، وأرشيف ملوكها الطيني الشهير، وملاحم إيبوخ النبيل ودانيل.",
+          facts: "أهم المعالم: القصر الملكي، المعبد الكبير، المكتبة الملكية، المقابر الملكية.",
+          periods: "الحقب: برونزية متوسطة ومتأخرة." },
+        { name: "ماري (تل الحريري)", lat: 34.5470, lng: 40.8900, era: "العصر البرونزي والبابلية",
+          desc: "إمبراطورية تجارية على الفرات اكتُشفت عام 1933، أرشيف ملوكها الطيني وثّق العلاقات الدبلوماسية مع بابل وأشور وإيبلا. معبدها الكبير بقي قائماً حتى اليوم.",
+          facts: "أهم المعالم: المعبد الكبير، القصر الملكي، مجمع المثيلات، بقايا الأرصفة النهرية.",
+          periods: "الحقب: سومرية، أكدية، بابلية قديمة." },
+        { name: "دورا أوروبوس", lat: 34.7470, lng: 40.7300, era: "الهلنستية والرومانية",
+          desc: "مدينة ساحلية هلنستية على الفرات اشتهرت بكنائسها ومعابدها المزخرفة وبأقدم لوحات الكتاب المقدس المكتشفة (بيت الكنيسة المنزلي). سماها البارثيون 'دورا' أي الحصن.",
+          facts: "أهم المعالم: الحمّامات الرومانية، التمثال الضخم، أسوار المدينة، المعابد الكنسية.",
+          periods: "الحقب: سلوقية، اشتراكية (بارثية)، رومانية." },
+        { name: "الرقة (الرافقة)", lat: 35.9500, lng: 39.0090, era: "العصر العباسي",
+          desc: "عاصمة الدولة العباسية لنصف قرن تحت هارون الرشيد. احتوت أعظم قصر عباسي (قصر البنات) وأقدم مياه الري القنوات في العالم الإسلامي، وهي إحدى أهم محطات طريق الحرير.",
+          facts: "أهم المعالم: قصر البنات، جامع الرقة الكبير، أسوار هارون الرشيد، متحف الرقة.",
+          periods: "الحقب: عباسية (عصر ذهبي)." },
+        { name: "كركميش", lat: 36.8180, lng: 38.0110, era: "الحثية والآشورية",
+          desc: "معقل حثي استراتيجي على الفرات، اشتهرت بمعركتها ضد الآشوريين واكتُشفت فيها مكتبة حجرية هيروغليفية. معبدها الكبوني يعود للقرن الحادي عشر قبل الميلاد.",
+          facts: "أهم المعالم: المعبد الكبوني، الأسوار الحثية، النقوش الآشورية.",
+          periods: "الحقب: حثية، آشورية حديثة." },
+        { name: "قلعة الحصن (كرك دي شفالييه)", lat: 34.7570, lng: 36.2940, era: "الصليبية والأيوبية",
+          desc: "أكمل قلعة صليبية في العالم بناها فرسان الإسبتارية، صمدت أمام حصار صلاح الدين عام 1188. احتوت قاعة فارسية ضخمة ومستشفى من طابقين.",
+          facts: "أهم المعالم: القاعة الفارسية، المستشفى، الأبراج المحصنة، الخندق المزدوج.",
+          periods: "الحقب: صليبية، أيوبية، مملوكية." },
+        { name: "حمص (إيميسا)", lat: 34.7320, lng: 36.7130, era: "الرومانية والإسلامية",
+          desc: "عاصمة مملكة إيميسا الآرامية التي اشتهرت بمعبد الشمس الأكبر في العالم الروماني (إيلغبال). في العصر الإسلامي كانت محطة رئيسية على طريق القوافل بين دمشق وحلب.",
+          facts: "أهم المعالم: جامع النوري الكبير، خالدية، بقايا معبد الشمس، الأسوار الأيوبية.",
+          periods: "الحقب: آرامية، رومانية، إسلامية." },
+        { name: "حارّان (كاري)", lat: 36.8630, lng: 39.0310, era: "الآشورية والرومانية والإسلامية",
+          desc: "أقدم مدينة علمية في التاريخ، فيها أول جامعة في العالم (مبنى الفلك الحرّاني). بها أقدم بيت عبادة سبّائي محفوظ، وكانت محطة على طريق الحرير نحو الجزيرة.",
+          facts: "أهم المعالم: الجامع الأموي الكبير، القصر العباسي، أسوار هارون الرشيد، بيت السبّائيين.",
+          periods: "الحقب: آشورية، رومانية، إسلامية أموية وعباسية." },
+        { name: "قلعة صلخد", lat: 32.4920, lng: 36.7110, era: "الأيوبية والمملوكية",
+          desc: "قلعة جبلية أسطورية بناها الأيوبيون فوق جبل بركاء الشهير (1890م)، اشتهرت بأسوارها الضخمة ومسجدها الأيوبي الأثري وطبيعتها الجبلية الخلابة.",
+          facts: "أهم المعالم: الأبراج المحصنة، الجامع الأيوبي، بقايا القصر، الغابات الجبلية.",
+          periods: "الحقب: أيوبية، مملوكية." },
+        { name: "دير مار سمعان العامودي", lat: 34.2670, lng: 37.2330, era: "البيزنطية",
+          desc: "دير بيزنطي مذهل محفور في الصخر بثلاث طوابق، يضم كنيسة ومقبرة ومساكن رهبان. يعود للقرن الخامس الميلادي ويمتد على مساحة 5000 متر مربع.",
+          facts: "أهم المعالم: الكنيسة الصخرية، الأعمدة البيزنطية، المقبرة، العلية العليا.",
+          periods: "الحقب: بيزنطية مبكرة." }
+    ];
+
+    function haversineKm(lat1, lng1, lat2, lng2) {
+        const R = 6371;
+        const toRad = d => d * Math.PI / 180;
+        const dLat = toRad(lat2 - lat1), dLng = toRad(lng2 - lng1);
+        const a = Math.sin(dLat / 2) ** 2 +
+                  Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+        return 2 * R * Math.asin(Math.sqrt(a));
+    }
+
+    function demoAnalysis(lat, lng) {
+        let nearest = null, minDist = Infinity;
+        for (const s of DEMO_SITES) {
+            const d = haversineKm(+lat, +lng, s.lat, s.lng);
+            if (d < minDist) { minDist = d; nearest = s; }
+        }
+
+        const inSyria = lat > 32 && lat < 37.5 && lng > 35.5 && lng < 42.5;
+        const header = "🧪 تحليل تجريبي محلي (بدون اتصال بالذكاء الاصطناعي)\n\n";
+
+        if (!inSyria) {
+            return header +
+                "هذه الإحداثيات تقع خارج نطاق سوريا التقريبي أو في منطقة حدودية.\n" +
+                "جرّب الضغط داخل الحدود السورية، أو أدخل مفتاح Gemini من زر (⚙ المفتاح) للتحليل الكامل بالذكاء الاصطناعي لأي نقطة في العالم.";
+        }
+
+        if (minDist > 80) {
+            return header +
+                "أقرب موقع أثري موثق في القاعدة المحلية يبعد حوالي " + Math.round(minDist) + " كم.\n" +
+                "تقع هذه المنطقة ضمن طبقات تاريخية متنوعة لكن لا يوجد موقع أثري كبير موثق في نطاق مباشر.\n\n" +
+                "💡 نصيحة: اضغط قرب المدن الكبرى (دمشق، حلب، حماة، حمص، تدمر، الرقة...) أو فعّل مفتاح API للتحليل التفصيلي.";
+        }
+
+        return header +
+            "📍 الموقع الأثري الأقرب: " + nearest.name + "\n" +
+            "يبعد عن نقرتك حوالي " + (minDist < 1 ? Math.round(minDist * 1000) + " متر" : Math.round(minDist) + " كم") + ".\n\n" +
+            "1. الاسم التاريخي والأثري:\n" + nearest.name + "\n" +
+            "الحقبة الأبرز: " + nearest.era + ".\n\n" +
+            "2. نبذة تاريخية:\n" + nearest.desc + "\n\n" +
+            "3. " + nearest.periods + "\n" +
+            "4. " + nearest.facts + "\n\n" +
+            "⚠️ هذه معلومات محلية تقريبية. للحصول على تحليل ذكاء اصطناعي تفصيلي ودقيق لأي نقطة، أدخل مفتاح Gemini من زر (⚙ المفتاح).";
+    }
+
+    let isSpeaking = false;
+    let availableVoices = [];
+    let speechChunks = [];
+    let currentChunkIndex = 0;
+
+    function loadVoices() {
+        if ('speechSynthesis' in window) availableVoices = window.speechSynthesis.getVoices();
+    }
+    if ('speechSynthesis' in window) {
+        loadVoices();
+        window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
+    function stopSpeech() {
+        isSpeaking = false; speechChunks = []; currentChunkIndex = 0;
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        const btn = document.getElementById('tts-btn');
+        if (btn) {
+            btn.innerText = "🔊 استماع للشرح";
+            btn.classList.remove('speaking');
+        }
+    }
+
+    function splitTextForAndroid(text) {
+        const sentences = text.match(/[^.،!؟\n]+[.،!؟\n]?/g) || [text];
+        const chunks = []; let current = "";
+        for (const s of sentences) {
+            if ((current + " " + s).length > 180) {
+                if (current) chunks.push(current.trim());
+                current = s;
+            } else {
+                current += (current ? " " : "") + s;
+            }
+        }
+        if (current) chunks.push(current.trim());
+        return chunks.length > 0 ? chunks : [text];
+    }
+
+    function speakNextChunk() {
+        if (!isSpeaking || currentChunkIndex >= speechChunks.length) { stopSpeech(); return; }
+        const utterance = new SpeechSynthesisUtterance(speechChunks[currentChunkIndex]);
+        utterance.lang = 'ar-SA';
+        utterance.rate = 0.95;
+        const arabicVoice = availableVoices.find(v =>
+            v.lang.includes('ar-SY') || v.lang.includes('ar-SA') || v.lang.startsWith('ar')
+        );
+        if (arabicVoice) utterance.voice = arabicVoice;
+        utterance.onend = () => { currentChunkIndex++; speakNextChunk(); };
+        utterance.onerror = () => stopSpeech();
+        window.speechSynthesis.speak(utterance);
+    }
+
+    function toggleSpeech() {
+        if (!('speechSynthesis' in window)) {
+            alert("عذراً، محرك النطق الصوتي غير مدعوم.");
+            return;
+        }
+        if (isSpeaking) { stopSpeech(); return; }
+        const rawText = document.getElementById('analysis-content').textContent;
+        if (!rawText || rawText.includes("جاري البحث") || rawText.includes("اضغط على أي نقطة")) return;
+        const cleanText = rawText.replace(/[#*`_~•🏛📜📍⏳⚠️🧪]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!cleanText) return;
+        window.speechSynthesis.cancel();
+        speechChunks = splitTextForAndroid(cleanText);
+        currentChunkIndex = 0;
+        isSpeaking = true;
+        const btn = document.getElementById('tts-btn');
+        btn.innerText = "⏹️ إيقاف الصوت";
+        btn.classList.add('speaking');
+        speakNextChunk();
+    }
+
+    const GEMINI_MODELS = [
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-2.0-flash',
+        'gemini-1.5-flash'
+    ];
+
+    async function callGemini(apiKey, prompt) {
+        const cached = localStorage.getItem('gemini_model_ok');
+        const list = cached ? [cached, ...GEMINI_MODELS.filter(m => m !== cached)] : GEMINI_MODELS;
+        let lastErr = null;
+        for (const model of list) {
+            try {
+                const response = await fetchWithTimeout(
+                    'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(apiKey),
+                    {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                    },
+                    20000
+                );
+                const data = await response.json().catch(() => null);
+                if (response.ok) {
+                    localStorage.setItem('gemini_model_ok', model);
+                    return { ok: true, data };
+                }
+                if (response.status === 404 || response.status === 429) { lastErr = { ok: false, status: response.status, data }; continue; }
+                return { ok: false, status: response.status, data };
+            } catch (e) {
+                lastErr = { ok: false, status: 0, data: null };
+            }
+        }
+        return lastErr || { ok: false, status: 404, data: null };
+    }
+
+    async function analyzeLocation(lat, lng, token) {
+        const apiKey = localStorage.getItem('gemini_api_key');
+        const contentEl = document.getElementById('analysis-content');
+
+        if (!apiKey) {
+            // وضع التجريب المحلي
+            document.getElementById('demo-badge').style.display = 'inline-block';
+            await new Promise(r => setTimeout(r, 600));
+            if (token !== analysisToken) return;
+            contentEl.textContent = demoAnalysis(+lat, +lng);
+            return;
+        }
+
+        const prompt = 'أنت خبير آثار ومؤرخ متخصص في تاريخ سوريا وبلاد الشام. حلل الموقع الجغرافي عند الإحداثيات (' + lat + ', ' + lng + ').\n\n' +
+            'قواعد مهمة:\n' +
+            '- إن كانت الإحداثيات خارج نطاق الجمهورية العربية السورية أو في عرض البحر أو في دولة مجاورة، اذكر ذلك بوضوح ولا تخترع اسماً أثرياً.\n' +
+            '- لا تذكر معلومات غير موثقة. إن لم تكن متأكداً من موقع أثري قريب، قل ذلك.\n\n' +
+            'إن كانت الإحداثيات داخل سوريا، اذكر باختصار وتنظيم:\n' +
+            '1. الاسم التاريخي والأثري للمنطقة أو أقرب موقع أثري موثق لها.\n' +
+            '2. الحقب التاريخية التي مرت بها (البرونزية، الآرامية، الهلنستية، الرومانية، البيزنطية، الإسلامية).\n' +
+            '3. أهم المعالم الأثرية أو الطرق التجارية القديمة المرتبطة بها.\n\n' +
+            'اجعل الأسلوب واضحاً وسلساً ليُقرأ صوتياً بسهولة دون استخدام رموز معقدة.';
+
+        const res = await callGemini(apiKey, prompt);
+
+        if (token !== analysisToken) return;
+
+        if (res.ok) {
+            const textResult = res.data && res.data.candidates && res.data.candidates[0] &&
+                              res.data.candidates[0].content && res.data.candidates[0].content.parts &&
+                              res.data.candidates[0].content.parts[0] && res.data.candidates[0].content.parts[0].text;
+            contentEl.textContent = textResult || "⚠️ لم يتم العثور على وصف تاريخي كافٍ لهذه النقطة.";
+        } else if (res.status === 0) {
+            contentEl.textContent = "⚠️ حدث خطأ في الاتصال بالإنترنت. تحقق من الشبكة أو فعّل VPN ثم أعد المحاولة.";
+        } else {
+            contentEl.textContent = friendlyApiError(res);
+        }
+    }
+
+    function locateUser() {
+        if (map) map.locate({ setView: true, maxZoom: 13 });
+    }
+
+    const KEY_PATTERN = /AIza[0-9A-Za-z_-]{35}/;
+
+    function extractKey(text) {
+        const m = (text || '').match(KEY_PATTERN);
+        return m ? m[0] : '';
+    }
+
+    function onKeyInput() {
+        const input = document.getElementById('gemini-key-input');
+        const hint = document.getElementById('key-hint');
+        const raw = input.value.trim();
+        input.classList.remove('valid', 'invalid');
+        hint.className = 'key-hint';
+        if (!raw) { hint.textContent = ''; return; }
+        if (KEY_PATTERN.test(raw)) {
+            input.classList.add('valid');
+            hint.className = 'key-hint ok';
+            hint.textContent = '✓ تنسيق المفتاح صحيح';
+        } else {
+            input.classList.add('invalid');
+            hint.className = 'key-hint err';
+            hint.textContent = '✗ تنسيق غير صحيح — المفتاح يبدأ بـ AIza وطوله 39 حرفاً';
+        }
+    }
+
+    async function pasteKey() {
+        const input = document.getElementById('gemini-key-input');
+        try {
+            const text = await navigator.clipboard.readText();
+            const key = extractKey(text) || text.trim();
+            input.value = key;
+            onKeyInput();
+        } catch (e) {
+            input.focus();
+            showKeyStatus('err', 'تعذّر الوصول للحافظة — الصق يدوياً.');
+        }
+    }
+
+    function toggleKeyVisibility() {
+        const input = document.getElementById('gemini-key-input');
+        input.type = input.type === 'password' ? 'text' : 'password';
+    }
+
+    function showKeyStatus(type, msg) {
+        const el = document.getElementById('key-status');
+        el.className = 'key-status ' + type;
+        el.textContent = msg;
+    }
+
+    async function testApiKey() {
+        const key = extractKey(document.getElementById('gemini-key-input').value);
+        if (!key) {
+            showKeyStatus('err', '⚠️ أدخل مفتاحاً بصيغة صحيحة أولاً.');
+            return;
+        }
+        const btn = document.getElementById('test-key-btn');
+        btn.textContent = '⏳ جاري الاختبار...';
+        document.getElementById('key-status').className = 'key-status';
+        try {
+            const res = await callGemini(key, 'اكتب كلمة: تمام');
+            if (res.ok) {
+                showKeyStatus('ok', '✅ المفتاح يعمل! اضغط "💾 حفظ" الآن.');
+            } else {
+                showKeyStatus('err', friendlyApiError(res));
+            }
+        } catch (e) {
+            showKeyStatus('err', '⚠️ فشل الاتصال — تحقق من الشبكة أو VPN.');
+        }
+        btn.textContent = '🧪 اختبار المفتاح';
+    }
+
+    function friendlyApiError(res) {
+        const status = res.status;
+        const msg = (res.data && res.data.error && res.data.error.message) || '';
+        const safe = escapeHtml(msg);
+        if (status === 400 && msg.includes('API key not valid')) return '❌ المفتاح غير صالح.';
+        if (status === 400) return '❌ طلب غير صالح (400): ' + safe;
+        if (status === 401 || status === 403) return '❌ المفتاح مرفوض (403) — أنشئ مفتاحاً جديداً.';
+        if (status === 404) return '❌ لا يوجد نموذج Gemini متاح لهذا المفتاح.';
+        if (status === 429) return '⏳ تجاوزت الحصة المجانية — انتظر دقيقة.';
+        return '⚠️ خطأ من الخادم (' + status + '): ' + safe;
+    }
+
+    function toggleModal(show) {
+        const modal = document.getElementById('api-modal');
+        const input = document.getElementById('gemini-key-input');
+        const saved = localStorage.getItem('gemini_api_key') || '';
+        if (show) {
+            input.value = saved;
+            input.type = 'password';
+            onKeyInput();
+            const statusEl = document.getElementById('key-status');
+            if (saved) {
+                statusEl.className = 'key-status ok';
+                statusEl.textContent = '🔐 مفتاح محفوظ: ...' + saved.slice(-4);
+            } else {
+                statusEl.className = 'key-status';
+                statusEl.textContent = '';
+            }
+            modal.classList.add('active');
+        } else {
+            modal.classList.remove('active');
+        }
+    }
+
+    function saveApiKey() {
+        const key = extractKey(document.getElementById('gemini-key-input').value);
+        if (!key) {
+            showKeyStatus('err', '⚠️ المفتاح يبدأ بـ AIza ويتكوّن من 39 حرفاً.');
+            return;
+        }
+        localStorage.setItem('gemini_api_key', key);
+        toggleModal(false);
+        showStatus("✅ تم حفظ المفتاح بنجاح!");
+    }
+
+    function closePanel() {
+        stopSpeech();
+        document.getElementById('info-panel').classList.remove('active');
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+        loadFallbackLeaflet(initApp);
+    });
+
+    if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./sw.js').catch((e) => {
+                console.warn('SW registration failed:', e);
+            });
+        });
+    }
+</script>
+</body>
+</html>
